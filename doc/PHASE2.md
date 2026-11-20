@@ -298,13 +298,13 @@ VSCode 扩展另测 15 项（`vscode-svg-tools` 目录 `npm test`，纯 node）�
 
 截图：npm test 六套件全绿 + 三种启动形态。
 
-![测试全绿](../docs/images/phase2-tests.png)
+![测试全绿|550](../docs/images/phase2-tests.png)
 
 ## 3.2 功能演示（CLI）
 
 一次会话同框四个插件：`create box` 一条命令创建复合图形、`set fill` 传播、`set label` 改写、`stats` 统计、`tree` 行尾 `(box)` 与 `*` 两标签并存、`dir` 列目录：
 
-![Phase 2 CLI 功能演示](../docs/images/phase2-cli-demo.png)
+![Phase 2 CLI 功能演示|500](../docs/images/phase2-cli-demo.png)
 
 ## 3.3 字节级对照
 
