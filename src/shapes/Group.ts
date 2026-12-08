@@ -24,13 +24,26 @@ export class Group extends Shape {
   }
 
   appendChild(child: Shape): void {
+    this.detachFromCurrentHolder(child);
     child.parent = this;
     this._children.push(child);
   }
 
   insertChildAt(child: Shape, index: number): void {
+    this.detachFromCurrentHolder(child);
     child.parent = this;
     this._children.splice(index, 0, child);
+  }
+
+  /** 挂载前从当前容器摘除（同容器重复插入时先移出再按新位置插入）。 */
+  private detachFromCurrentHolder(child: Shape): void {
+    if (child.parent === this) {
+      const i = this._children.indexOf(child);
+      if (i >= 0) this._children.splice(i, 1);
+    } else if (child.parent !== null) {
+      child.parent.removeChild(child);
+    }
+    // parent === null：根级或游离图形，由命令层经 holderOf 显式摘除（装配约定）
   }
 
   removeChild(child: Shape): void {

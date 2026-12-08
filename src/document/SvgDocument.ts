@@ -10,15 +10,24 @@ export class SvgRoot {
   }
 
   appendChild(child: Shape): void {
-    if (child.parent !== null) child.parent.removeChild(child);
+    this.detachFromCurrentHolder(child);
     child.parent = null;
     this._children.push(child);
   }
 
   insertChildAt(child: Shape, index: number): void {
-    if (child.parent !== null) child.parent.removeChild(child);
+    this.detachFromCurrentHolder(child);
     child.parent = null;
     this._children.splice(index, 0, child);
+  }
+
+  private detachFromCurrentHolder(child: Shape): void {
+    if (child.parent !== null) {
+      child.parent.removeChild(child);
+    } else {
+      const i = this._children.indexOf(child);
+      if (i >= 0) this._children.splice(i, 1);
+    }
   }
 
   removeChild(child: Shape): void {
