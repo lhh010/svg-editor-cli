@@ -1,0 +1,10 @@
+D:\dd\复旦\软件设计\pj\svg-editor\dist\src\tests\phase2.test.js:275
+    expect("multi-edit redo back to final", out[11].includes("fill=green"), true);
+                                                    ^
+
+TypeError: Cannot read properties of undefined (reading 'includes')
+    at testCrossReviewFixes (D:\dd\复旦\软件设计\pj\svg-editor\dist\src\tests\phase2.test.js:275:53)
+    at async runPhase2Tests (D:\dd\复旦\软件设计\pj\svg-editor\dist\src\tests\phase2.test.js:91:5)
+    at async main (D:\dd\复旦\软件设计\pj\svg-editor\dist\src\tests\run.js:203:5)
+
+Node.js v24.22.3

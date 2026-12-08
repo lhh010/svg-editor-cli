@@ -557,3 +557,5 @@ package "重构后（Phase 2）" {
 - 适配器：dir 经 'DirectoryAccess' 接口访问文件系统，两种装配共用。
 
 
+
+

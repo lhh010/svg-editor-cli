@@ -59,7 +59,10 @@ export class SetCommand implements Command {
   undo(): string {
     const shape = this.shape!;
     if (this.handlerEdits !== null) {
-      this.rollback([...this.handlerEdits].reverse());
+      // rollback 内部按逆序恢复；此处传入原始（正序）记录即可。
+      // 此前这里先 reverse 一次、rollback 再 reverse 一次，等于正序恢复，
+      // 多编辑处理器 undo 会停在中间态（交叉实测发现的缺陷，见回归测试）。
+      this.rollback(this.handlerEdits);
       const msg = this.handlerUndoMessage;
       return msg !== null ? msg : shape.echoLabel() + " updated: " + this.describe(this.oldValue ?? "");
     }

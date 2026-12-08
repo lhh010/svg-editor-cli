@@ -97,10 +97,17 @@ export class CommandRegistry {
 
 export class DecoratorRegistry {
   private readonly list: TreeDecorator[] = [];
+  private readonly names = new Set<string>();
 
   register(name: string, decorator: TreeDecorator): void {
     if (name.length === 0) throw new AssemblyError("decorator must have a name");
+    if (this.names.has(name)) throw new DuplicateRegistrationError("decorators", name);
+    this.names.add(name);
     this.list.push(decorator);
+  }
+
+  has(name: string): boolean {
+    return this.names.has(name);
   }
 
   all(): readonly TreeDecorator[] {
@@ -110,10 +117,17 @@ export class DecoratorRegistry {
 
 export class AttributeRegistry {
   private readonly handlers: Array<{ name: string; handler: AttributeHandler }> = [];
+  private readonly names = new Set<string>();
 
   register(name: string, handler: AttributeHandler): void {
     if (name.length === 0) throw new AssemblyError("attribute handler must have a name");
+    if (this.names.has(name)) throw new DuplicateRegistrationError("attributes", name);
+    this.names.add(name);
     this.handlers.push({ name, handler });
+  }
+
+  has(name: string): boolean {
+    return this.names.has(name);
   }
 
   /** 命中规则（ADR-1）：按注册顺序取第一个 handles() 为真者。 */
@@ -192,23 +206,28 @@ class PluginScope implements PluginContext {
 
   private checkDuplicates(): void {
     const seen = new Set<string>();
+    // 与全局注册表（含已加载插件）的既有注册名冲突，同样在提交前拒绝：
+    // 保证任一类别的重名都触发整插件回滚，而不是提交到一半才抛错（防半提交泄漏）。
     for (const [n] of this.shapes) {
-      if (seen.has("shapes/" + n)) throw new DuplicateRegistrationError("shapes", n);
+      if (seen.has("shapes/" + n) || this.owner.shapes.has(n)) throw new DuplicateRegistrationError("shapes", n);
       seen.add("shapes/" + n);
     }
     for (const c of this.commands) {
-      if (seen.has("commands/" + c.name)) throw new DuplicateRegistrationError("commands", c.name);
-      if (this.owner.reservedCommandNames.has(c.name)) {
+      if (
+        seen.has("commands/" + c.name) ||
+        this.owner.commands.find(c.name) !== undefined ||
+        this.owner.reservedCommandNames.has(c.name)
+      ) {
         throw new DuplicateRegistrationError("commands", c.name);
       }
       seen.add("commands/" + c.name);
     }
     for (const [n] of this.decorators) {
-      if (seen.has("decorators/" + n)) throw new DuplicateRegistrationError("decorators", n);
+      if (seen.has("decorators/" + n) || this.owner.decorators.has(n)) throw new DuplicateRegistrationError("decorators", n);
       seen.add("decorators/" + n);
     }
     for (const [n] of this.attributes) {
-      if (seen.has("attributes/" + n)) throw new DuplicateRegistrationError("attributes", n);
+      if (seen.has("attributes/" + n) || this.owner.attributes.has(n)) throw new DuplicateRegistrationError("attributes", n);
       seen.add("attributes/" + n);
     }
   }

@@ -10,7 +10,7 @@ import pluginStats from "../../plugins/plugin-cmd-stats";
 import pluginDir from "../../plugins/plugin-cmd-dir";
 import pluginBox from "../../plugins/plugin-shape-box";
 import pluginDecoratorStar from "../../plugins/plugin-decorator-star";
-import pluginDecoratorBoxLabel from "../../plugins/plugin-decorator-box-label";
+import pluginBoxLabel from "../../plugins/plugin-decorator-box-label";
 
 /** Phase 2 插件与装配测试。 */
 
@@ -53,6 +53,7 @@ export async function runPhase2Tests(): Promise<void> {
   await testDir();
   await testLoader();
   await testAssemblyConsistency();
+  await testCrossReviewFixes();
   console.log("phase2 suite: passed " + passed + ", failed " + failed);
   if (failures.length > 0) console.log(failures.join("\n"));
 }
@@ -198,7 +199,7 @@ async function testAssemblyConsistency(): Promise<void> {
   activatePlugin(regA, pluginStats);
   activatePlugin(regA, pluginDir);
   activatePlugin(regA, pluginBox);
-  activatePlugin(regA, pluginDecoratorBoxLabel);
+  activatePlugin(regA, pluginBoxLabel);
   activatePlugin(regA, pluginDecoratorStar);
   const outA = (await run(appA.dispatcher, session)).join("\n");
 
@@ -209,4 +210,67 @@ async function testAssemblyConsistency(): Promise<void> {
   expect("way B loads clean", loadLines, []);
   const outB = (await run(appB.dispatcher, session)).join("\n");
   expect("A/B byte-identical", outA, outB);
+}
+
+async function testCrossReviewFixes(): Promise<void> {
+  // ---- 缺陷 1：多编辑处理器的 undo 双重倒序（交叉实测发现）----
+  // 探针处理器：一次 apply 内连续改两次 fill（红 -> 蓝 -> 绿），记录两笔编辑
+  class DoubleEditHandler {
+    handles(shape: unknown, attr: string): boolean {
+      const s = shape as { tag: string };
+      return s.tag === "rect" && attr === "fill";
+    }
+    apply(shape: unknown, _attr: string, _value: string, recorder: import("../kernel/ExtensionPoints").EditRecorder) {
+      const r = shape as { fill: string | null; setAttribute(a: string, v: string): string | null };
+      recorder.record(r as never, "fill", r.fill);
+      r.setAttribute("fill", "blue");
+      recorder.record(r as never, "fill", r.fill);
+      r.setAttribute("fill", "green");
+      return { message: "double set done" };
+    }
+  }
+  const registries = new KernelRegistries();
+  activateBuiltins(registries);
+  const app = createApp(registries);
+  registries.activate({ name: "probe" }, (ctx) => {
+    ctx.registerAttributeHandler("probe-double", new DoubleEditHandler() as never);
+  });
+  const out = await run(app.dispatcher, [
+    "init 100 100",
+    "create rect r 0 0 5 5 red",
+    "set r fill green",
+    "undo",
+    "show r",
+    "redo",
+    "show r",
+  ]);
+  // show 输出：0-2 行 parent/x-y，fill 在第 3 行
+  expect("multi-edit undo restores to start", out[6].includes("fill=red"), true);
+  expect("multi-edit redo back to final", out[10].includes("fill=green"), true);
+
+  // ---- 缺陷 2：跨插件装饰器重名不再静默输出两份 ----
+  const reg2 = new KernelRegistries();
+  activateBuiltins(reg2);
+  const app2 = createApp(reg2);
+  activatePlugin(reg2, pluginBoxLabel);
+  let caught = "";
+  try {
+    reg2.activate({ name: "dup-label" }, (ctx) => {
+      ctx.registerDecorator("box-type-label", { decorate: () => null });
+    });
+  } catch (e) {
+    caught = e instanceof Error ? e.message : String(e);
+  }
+  expect("cross-plugin decorator duplicate rejected", caught, "duplicate registration: decorators/box-type-label");
+  // 既有插件不受影响，且只有一份 (box)
+  const reg3 = new KernelRegistries();
+  activateBuiltins(reg3);
+  const app3 = createApp(reg3);
+  activatePlugin(reg3, pluginBoxLabel);
+  activatePlugin(reg3, pluginBox);
+  await app3.dispatcher.handle("init 50 50");
+  await app3.dispatcher.handle('create box b 0 0 20 10 "T"');
+  const tree = await app3.dispatcher.handle("tree");
+  expect("single box label after fix", tree[1].endsWith("(box)"), true);
+  expect("no duplicated label", tree[1].includes("(box) (box)"), false);
 }
