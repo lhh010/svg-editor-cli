@@ -1,6 +1,7 @@
 import { KernelRegistries } from "../../src/kernel/Registries";
 import { createApp, activateBuiltins, activatePlugin } from "../../src/host/Assembly";
 import { CommandDispatcher } from "../../src/cli/CommandDispatcher";
+import { SvgWriter } from "../../src/io/SvgWriter";
 import pluginBox from "./index";
 
 /** box 插件独立测试：自己的扩展上下文，不依赖其他插件。 */
@@ -136,3 +137,79 @@ export async function runBoxDegradeTests(): Promise<void> {
   console.log("box degrade suite: passed " + passed + ", failed " + failed);
   if (failures.length > 0) console.log(failures.join("\n"));
 }
+
+
+export async function runBoxNestedTests(): Promise<void> {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const tmp = path.join(os.tmpdir(), "box-nested-" + Date.now() + ".svg");
+  const r = new KernelRegistries();
+  activateBuiltins(r);
+  const app = createApp(r);
+  activatePlugin(r, pluginBox);
+  const d = app.dispatcher;
+  const out: string[] = [];
+  const go = async (c: string): Promise<void> => {
+    try { out.push(...(await d.handle(c))); } catch (e) { out.push("error: " + (e instanceof Error ? e.message : String(e))); }
+  };
+
+  // 1. 嵌套 box：创建 -> 保存 -> 换画布 -> 读回 -> 改内框标题（规范 §4.4 递归组合）
+  await go("init 200 200");
+  await go('create box outer 0 0 180 160 "Outer"');
+  await go('create box inner 20 40 100 60 "Inner" in outer');
+  await go("create line ln 5 5 30 30 black in outer"); // 模板之外的额外子节点
+  await go("save " + tmp);
+  const before = out[out.length - 2];
+  void before;
+  await go("init 50 50");
+  await go("read " + tmp);
+  const readIdx = out.length - 1;
+  expect("nested box reads back", out[readIdx], "read " + tmp + " (7 elements)");
+  await go("tree outer");
+  const t = out.slice(readIdx + 1);
+  expect("nested tree root", t[0], "g#outer");
+  expect("nested keeps inner box", t.some((l) => l.includes("g#inner")), true);
+  expect("nested keeps extra line", t.some((l) => l.includes("line#ln")), true);
+  await go('set inner label "Reopened"');
+  expect("nested inner still a box", out[out.length - 1], 'box#inner label updated: "Reopened"');
+  await go("ungroup inner");
+  expect("nested inner protected from ungroup", out[out.length - 1], "error: cannot ungroup composite shape: inner");
+  await go("delete inner-rect");
+  expect("nested inner parts protected", out[out.length - 1], "error: cannot detach protected child: inner-rect");
+
+  // 2. 往返前后序列化一致（读回不改变文档）
+  const a = new SvgWriter().serialize(app.editor.requireDocument());
+  const tmp2 = tmp + ".2";
+  await go("save " + tmp2);
+  await go("read " + tmp2);
+  const b = new SvgWriter().serialize(app.editor.requireDocument());
+  expect("nested round-trip stable", a === b, true);
+
+  // 3. 模板子件缺失 / 重复仍拒绝整个读入，旧画布保留
+  fs.writeFileSync(tmp, '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><g id="n" data-kind="box"><rect id="n-rect" x="0" y="0" width="1" height="1"/></g></svg>');
+  await go("init 30 30");
+  await go("create rect sentinel 1 1 2 2");
+  await go("read " + tmp);
+  expect("missing label rejected", out[out.length - 1], "error: malformed box: requires exactly one rect and one text child: n");
+  await go("tree");
+  // 读入失败：旧画布（尺寸与原有图形）完整保留
+  expect("canvas preserved on failed read", out.slice(-2), ["svg (30x30)", "\u2514\u2500\u2500 rect#sentinel  x=1 y=1 w=2 h=2"]);
+
+  fs.writeFileSync(tmp, '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><g id="n" data-kind="box"><rect id="n-rect" x="0" y="0" width="1" height="1"/><rect id="n-rect" x="2" y="2" width="1" height="1"/><text id="n-label" x="0" y="0">T</text></g></svg>');
+  await go("read " + tmp);
+  // 重复的模板子件 id 先被全局唯一性检查拦截（规范：重复 id 必须拒绝整个读入）
+  expect("duplicate part rejected", out[out.length - 1], "error: duplicate id in file: n-rect");
+
+  // 4. 模板子件类型错误仍拒绝（id 对但标签不对）
+  fs.writeFileSync(tmp, '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><g id="n" data-kind="box"><circle id="n-rect" cx="0" cy="0" r="1"/><text id="n-label" x="0" y="0">T</text></g></svg>');
+  await go("read " + tmp);
+  expect("wrong part type rejected", out[out.length - 1], "error: malformed box: part n-rect must be exactly one <rect> in n");
+
+  fs.unlinkSync(tmp);
+  fs.unlinkSync(tmp2);
+  console.log("box nested suite: passed " + passed + ", failed " + failed);
+  if (failures.length > 0) console.log(failures.join("\n"));
+  if (failed > 0) process.exitCode = 1;
+}
+

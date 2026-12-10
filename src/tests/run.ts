@@ -4,7 +4,7 @@ import { SvgWriter } from "../io/SvgWriter";
 import { KernelRegistries } from "../kernel/Registries";
 import { createApp, activateBuiltins } from "../host/Assembly";
 import { runPhase2Tests } from "./phase2.test";
-import { runBoxTests, runBoxDegradeTests } from "../../plugins/plugin-shape-box/box.test";
+import { runBoxTests, runBoxDegradeTests, runBoxNestedTests } from "../../plugins/plugin-shape-box/box.test";
 import { runStarTests } from "../../plugins/plugin-decorator-star/star.test";
 import { runLabelTests } from "../../plugins/plugin-decorator-box-label/label.test";
 import { runFuzzTests, runScenarioTests } from "./fuzz.test";
@@ -218,6 +218,7 @@ async function main(): Promise<void> {
   await runPhase2Tests();
   await runBoxTests();
   await runBoxDegradeTests();
+  await runBoxNestedTests();
   await runStarTests();
   await runLabelTests();
   await runFuzzTests();

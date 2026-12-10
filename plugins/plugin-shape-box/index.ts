@@ -69,6 +69,15 @@ export class BoxGroup extends Group {
     this.labelPart = label;
   }
 
+  /** 读回用：按解析得到的文档顺序挂回全部子节点，并登记模板部件（rect 与 text 之间可能夹着其它子节点）。 */
+  adoptPartsInOrder(rect: Rect, label: Text, ordered: readonly Shape[]): void {
+    // 先清空 parse 过程中临时挂上的额外子节点，再按顺序整体重建
+    for (const c of [...this.children]) this.removeChild(c);
+    for (const child of ordered) this.appendChild(child);
+    this.rectPart = rect;
+    this.labelPart = label;
+  }
+
   private ensureParts(): void {
     if (this.rectPart === null || this.labelPart === null) {
       throw new CliError("box is missing its template parts: " + this.id);
@@ -93,27 +102,50 @@ export class BoxShapeProvider implements ShapeProvider {
   }
 
   /**
-   * 读回：<g data-kind="box"> 且恰好包含一个 rect 与一个 text 子部件；
-   * 缺失/类型错误则明确拒绝整个读入（ADR-2：不生成不完整的 box 对象）。
+   * 读回：<g data-kind="box">，模板 rect 与 text 各恰好一个（id 为 <id>-rect / <id>-label）；
+   * 其余子节点是合法的额外内容（嵌套 box、后续 addto 进来的图形等），原样保留并维持文档顺序。
+   * 模板子件缺失、重复或类型错误则明确拒绝整个读入（ADR-2：不生成不完整的 box 对象）。
    * 未安装本插件时，内核的 GProvider 负责降级为普通 g 并警告。
+   *
+   * 修订记录：初版把模板之外的任何子节点都判为 malformed，导致 “ create box … in <box> ”
+   * 创建的嵌套 box 能保存却无法读回（创建与读取约束不一致，由小组交叉实测发现）。
+   * 识别模板子件按派生 id 而非出现顺序，额外子节点不再影响判定。
    */
   parse(node: SvgElementNode, ctx: ShapeParseContext): Shape | null {
     if (node.attrs.get("data-kind") !== "box") return null;
     const box = new BoxGroup(node.attrs.get("id") ?? "");
+    const rectId = box.id + "-rect";
+    const labelId = box.id + "-label";
     let rect: Rect | null = null;
     let label: Text | null = null;
+    // 按文档顺序收集全部已解析子节点，保持 z-order
+    const ordered: Shape[] = [];
     for (const c of node.children) {
       if (c.tag === "#text") continue;
       const child = ctx.parseChild(c);
       if (child === null) continue;
-      if (child instanceof Rect && rect === null) rect = child;
-      else if (child instanceof Text && label === null) label = child;
-      else throw new CliError("malformed box: unexpected child <" + child.tag + "> in " + box.id);
+      if (child.id === rectId) {
+        if (!(child instanceof Rect) || rect !== null) {
+          throw new CliError("malformed box: part " + rectId + " must be exactly one <rect> in " + box.id);
+        }
+        rect = child;
+      } else if (child.id === labelId) {
+        if (!(child instanceof Text) || label !== null) {
+          throw new CliError("malformed box: part " + labelId + " must be exactly one <text> in " + box.id);
+        }
+        label = child;
+      }
+      ordered.push(child);
     }
     if (rect === null || label === null) {
       throw new CliError("malformed box: requires exactly one rect and one text child: " + box.id);
     }
-    box.adoptParts(rect, label);
+    // 按原顺序挂载：模板子件登记为受保护部件，其余为普通子节点
+    for (const child of ordered) {
+      if (child === rect || child === label) continue;
+      box.appendChild(child);
+    }
+    box.adoptPartsInOrder(rect, label, ordered);
     return box;
   }
 }
